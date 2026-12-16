@@ -267,7 +267,7 @@ def private operators(n : int; ambiguous : bool) : GrammarBuilder {
     return <- gb
 }
 
-[test(description = "A grammar whose items carry dozens of lookaheads builds in heap proportional to its tables, not to its items times their lookaheads: 32 left-associative operators allocate under 16384 bytes per table cell")]
+[test(description = "A grammar whose items carry dozens of lookaheads builds in heap proportional to its tables, not to its items times their lookaheads: 32 left-associative operators allocate under 16384 bytes per table cell interpreted and under 1024 compiled by the JIT")]
 def test_lr1_build_heap_follows_tables(t : T?) {
     var gb <- operators(32, false)
     let h0 = heap_allocation_stats().x
@@ -277,7 +277,8 @@ def test_lr1_build_heap_follows_tables(t : T?) {
     t |> equal(g.conflicts, 0)
     t |> success(lr_matches(g, "x") && lr_matches(g, "(xAx)Fx") && !lr_matches(g, "xA"), "the grammar reads sums")
     let cells = int64(length(g.action) + length(g.goto_nt))
-    t |> success(allocated < cells * 16384l, "the build allocated {allocated} bytes for {cells} table cells")
+    let per_cell = is_jit_function(@@build_grammar) ? 1024l : 16384l
+    t |> success(allocated < cells * per_cell, "the build allocated {allocated} bytes for {cells} table cells, {per_cell} allowed per cell")
 }
 
 [test(description = "A build frees what its closures allocate: 32 ambiguous operators, whose conflicting states take a closure per lookahead, leave under 1024 bytes of heap per table cell once the build returns")]
