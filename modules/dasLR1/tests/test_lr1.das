@@ -267,8 +267,8 @@ def private operators(n : int; ambiguous : bool) : GrammarBuilder {
     return <- gb
 }
 
-[test(description = "A grammar whose items carry dozens of lookaheads builds in heap proportional to its tables, not to its items times their lookaheads: 32 left-associative operators allocate under 16384 bytes per table cell interpreted and under 1024 compiled by the JIT")]
-def test_lr1_build_heap_follows_tables(t : T?) {
+[test(description = "A grammar whose items carry dozens of lookaheads builds in a small heap: 32 left-associative operators allocate under 16384 bytes per table cell, or under 1024 when the JIT compiles build_grammar; a closure per item and lookahead takes over twice that")]
+def test_lr1_build_heap_per_cell(t : T?) {
     var gb <- operators(32, false)
     let h0 = heap_allocation_stats().x
     var g <- build_grammar(gb, 0)
