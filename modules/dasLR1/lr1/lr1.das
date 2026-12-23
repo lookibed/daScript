@@ -41,7 +41,8 @@ struct Production {
 //! where `ACCEPT` marks acceptance. `goto_nt[state * nrules + rule]` = the state after a reduce, or -1. A
 //! cell with more than one action keeps the others in `alt` (keyed by the cell index): the grammar is not
 //! LALR(1) there and the acceptor forks its stack, so an ambiguous grammar still accepts exactly its
-//! language; `conflicts` counts such cells and `first_conflict` names the first.
+//! language; `conflicts` counts such cells and `first_conflict` names the first. State `s` has the kernel items
+//! `kernel_items[kernel_at[s] .. kernel_at[s + 1]]`, each (production, dot); `lr_state_items` reads them.
 struct Grammar {
     rule_names : array<string>
     prods : array<Production>
@@ -52,6 +53,8 @@ struct Grammar {
     action : array<int>
     alt : table<int; array<int>>
     goto_nt : array<int>
+    kernel_at : array<int>      //!< nstates + 1 offsets into `kernel_items`; empty when the build was refused
+    kernel_items : array<int2>
     root : int                  //!< the rule the augmented start produces
     conflicts : int
     first_conflict : string
@@ -478,18 +481,24 @@ def private compute_lookaheads(var b : Builder) {
 def private describe_terminal(g : Grammar; term : int) : string =>
     empty(g.term_names) ? "class {term}" : "terminal {g.term_names[term]}"
 
-def private describe_prod(b : Builder; g : Grammar; p : int) : string {
-    let pr & = unsafe(b.prods[p])
+let private NO_DOT = -1
+
+//! `prods` is an argument because `g.prods` is still empty while the tables are built
+def private describe_prod(g : Grammar; prods : array<Production>; p, dot : int) : string {
+    let pr & = unsafe(prods[p])
     return build_string() $(var w) {
         w |> write(g.rule_names[pr.lhs])
         w |> write(" ::=")
-        for (s in pr.rhs) {
-            w |> write(" ")
+        for (s, i in pr.rhs, count()) {
+            w |> write(i == dot ? " . " : " ")
             if (sym_is_rule(s)) {
                 w |> write(g.rule_names[sym_rule_of(s)])
             } else {
                 w |> write("[{describe_terminal(g, s)}]")
             }
+        }
+        if (dot == length(pr.rhs)) {
+            w |> write(" .")
         }
     }
 }
@@ -509,7 +518,7 @@ def private add_reduce_action(b : Builder; var g : Grammar; si, prod, la : int) 
         if (g.conflicts == 0) {
             let kind = have > 0 && have != ACCEPT ? "shift/reduce" : "reduce/reduce"
             let on = la == b.nclasses ? "end of input" : describe_terminal(g, la)
-            g.first_conflict = "{kind} conflict in state {si} on {on}: {describe_prod(b, g, prod)}"
+            g.first_conflict = "{kind} conflict in state {si} on {on}: {describe_prod(g, b.prods, prod, NO_DOT)}"
         }
         g.conflicts++
         g.alt[cell] |> push(want)
@@ -594,11 +603,29 @@ def private reduce_by_lookahead(b : Builder; var g : Grammar; si : int; var seen
     }
 }
 
+[arch(at="../ARCHITECTURE.md#state-kernels")]
+def private keep_kernels(b : Builder; var g : Grammar) {
+    var total = 0
+    for (st in b.states) {
+        total += length(st.kernel)
+    }
+    g.kernel_at |> reserve(length(b.states) + 1)
+    g.kernel_items |> reserve(total)
+    g.kernel_at |> push(0)
+    for (st in b.states) {
+        for (it in st.kernel) {
+            g.kernel_items |> push(int2(it.prod, it.dot))
+        }
+        g.kernel_at |> push(length(g.kernel_items))
+    }
+}
+
 def private build_tables(var b : Builder; var g : Grammar) {
     let width = b.nclasses + 1
     var inscope written : array<int>
     var inscope seen : table<int64>
     g.nstates = length(b.states)
+    keep_kernels(b, g)
     g.action |> resize(g.nstates * width)
     g.goto_nt |> resize(g.nstates * b.nrules)
     for (i in range(length(g.goto_nt))) {
@@ -795,6 +822,22 @@ def build_grammar(var gb : GrammarBuilder; root : int) : Grammar {
     build_tables(b, g)
     g.prods <- b.prods
     return <- g
+}
+
+[arch(at="../ARCHITECTURE.md#state-kernels")]
+def lr_state_items(g : Grammar; s : int) : array<int2> {
+    //! The kernel items of state `s`, each (production, dot): what the grammar is reading there. Empty for a
+    //! number that is no state, so for every number on a grammar whose build was refused.
+    var items : array<int2>
+    return <- items if (s < 0 || s >= g.nstates)
+    return <- [for (i in range(g.kernel_at[s], g.kernel_at[s + 1])); g.kernel_items[i]]
+}
+
+def describe_item(g : Grammar; it : int2) : string {
+    //! The text of an item, of a kernel or not: `sum ::= sum . [terminal PLUS] [terminal ID]`, a byte class as
+    //! `[class 3]`. Empty when the grammar has no such production or the production no such dot.
+    return "" if (it.x < 0 || it.x >= length(g.prods) || it.y < 0 || it.y > length(g.prods[it.x].rhs))
+    return describe_prod(g, g.prods, it.x, it.y)
 }
 
 // ===== the acceptor =====
@@ -1135,6 +1178,13 @@ def lr_step_term(g : Grammar; var st : LrStack; term : int) : bool {
     //! Feed one declared terminal: true and the state advanced, or false and
     //! the state unchanged (the terminal is refused, or `term` names none).
     return step_column(g, st, term_column(g, term))
+}
+
+[arch(at="../ARCHITECTURE.md#state-kernels")]
+def lr_top_states(st : LrStack) : array<int> {
+    //! The top state of each live stack, in stack order, a state once per stack it tops. After a byte or a
+    //! terminal is refused these are the states it was refused in; `lr_state_items` says what each was reading.
+    return <- [for (stack in st.stacks); stack[length(stack) - 1]]
 }
 
 def lr_probe_start(st : LrStack; var fr : LrFrontier) : range {
