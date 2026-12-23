@@ -1031,7 +1031,7 @@ def test_lr1_top_states(t : T?) {
         t |> success(lr_step(g, st, uint8('x')))
         t |> equal(lr_top_states(st), [4])
         t |> success(lr_step(g, st, uint8('y')))
-        t |> equal(lr_top_states(st), [6, 5], "the reading forked last stands first")
+        t |> equal(lr_top_states(st), [6, 5], "pins the acceptor's walk order, not the reader: the reading forked last stands first")
         t |> success(!lr_step(g, st, uint8('x')))
         t |> equal(lr_top_states(st), [6, 5], "both refused the byte")
         t |> success(lr_step(g, st, uint8('p')))

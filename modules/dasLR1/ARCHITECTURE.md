@@ -10,9 +10,10 @@ under `modules/`.
 
 - `lr1/lr1.das` - the grammar data (`GrammarBuilder`, `Grammar`), the LALR(1) table builder, the readers of
   a state's items (`lr_state_items`, `describe_item`) and the
-  acceptor: the state (`LrStack`, `lr_start`), the calls that move it (`lr_step`, `lr_step_term`,
-  `lr_step_bytes`, `lr_matches`), the questions that do not (`lr_accepts`, `lr_accepts_bytes`, `lr_at_end`,
-  `lr_next_bytes`), the states it stands in (`lr_top_states`) and the probe they are all made of (`LrFrontier`, `LrOverlays`, `lr_probe_start`,
+  acceptor: the state (`LrStack`, `lr_start`) and the top of each of its stacks (`lr_top_states`), the calls
+  that move it (`lr_step`, `lr_step_term`, `lr_step_bytes`, `lr_matches`), the questions that do not
+  (`lr_accepts`, `lr_accepts_bytes`, `lr_at_end`, `lr_next_bytes`) and the probe the calls and the questions
+  are made of (`LrFrontier`, `LrOverlays`, `lr_probe_start`,
   `lr_probe_step`, `lr_probe_step_term`, `lr_probe_at_end`, `lr_probe_rewind`). Knows nothing of grammar text or schemas.
 - `lr1/trie.das` - byte strings by id as a trie (`LrTrie`, `lr_trie`) and the one walk that asks the
   acceptor which of them may come next (`lr_admitted`). Knows nothing of tokens: a caller with a
